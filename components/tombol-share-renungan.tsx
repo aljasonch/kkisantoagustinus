@@ -15,6 +15,11 @@ interface TombolShareRenunganProps {
 
 type FormatRasio = "persegi" | "story";
 
+const UKURAN_KARTU = {
+  persegi: { w: 480, h: 480, tampil: 340 },
+  story: { w: 360, h: 640, tampil: 300 },
+} as const;
+
 export function TombolShareRenungan({
   renungan,
   className = "",
@@ -77,12 +82,50 @@ function ModalShareRenungan({
   const [rasio, setRasio] = useState<FormatRasio>("persegi");
   const [sedangMemproses, setSedangMemproses] = useState(false);
   const [statusTersalin, setStatusTersalin] = useState<string | null>(null);
+  const [lebarWadah, setLebarWadah] = useState<number>(Infinity);
   const bisaBagikanWeb = typeof navigator !== "undefined" && !!navigator.share;
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const wadahRef = useRef<HTMLDivElement | null>(null);
 
   const tanggalPanjang = formatTanggalPanjang(renungan.tanggal);
   const judulRenungan = renungan.judul || renungan.referensiAyat || "Renungan Harian";
   const paragrafUtama = keParagraf(renungan.isiRenungan)[0] || "";
+  const jenisKutipan = renungan.ayat
+    ? "ayat"
+    : renungan.kutipanFaustina
+    ? "faustina"
+    : "paragraf";
+  const teksKutipan = (
+    renungan.ayat ||
+    renungan.kutipanFaustina ||
+    paragrafUtama
+  ).trim();
+  const { w, h, tampil } = UKURAN_KARTU[rasio];
+  const skala = Math.min(tampil, lebarWadah) / w;
+  const kelasKutipan =
+    rasio === "story"
+      ? teksKutipan.length > 450
+        ? "text-xs line-clamp-15"
+        : teksKutipan.length > 260
+        ? "text-sm line-clamp-12"
+        : "text-base line-clamp-10"
+      : teksKutipan.length > 240
+      ? "text-xs line-clamp-6"
+      : teksKutipan.length > 120
+      ? "text-sm line-clamp-5"
+      : "text-base line-clamp-4";
+
+  useEffect(() => {
+    const el = wadahRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) {
+        setLebarWadah(entry.contentRect.width);
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Kunci scroll saat modal terbuka & tutup via ESC
   useEffect(() => {
@@ -97,25 +140,20 @@ function ModalShareRenungan({
     };
   }, [onTutup]);
 
-  // Snapshot pratinjau HTML menjadi gambar beresolusi tinggi.
-  // Preview = hasil download: node dikunci w/h fix agar 1:1 konsisten laptop/HP
+  // Snapshot pratinjau HTML menjadi gambar 1080px lebar tanpa ikut terskala preview
   const buatGambarCanvas = useCallback(async (): Promise<Blob | null> => {
     const node = previewRef.current;
     if (!node) return null;
     if (typeof document !== "undefined" && document.fonts?.ready) {
       await document.fonts.ready;
     }
-    const w = rasio === "persegi" ? 340 : 300;
-    const h = rasio === "persegi" ? 340 : 533;
     return toBlob(node, {
-      pixelRatio: 3,
+      pixelRatio: 1080 / w,
       width: w,
       height: h,
-      canvasWidth: w * 3,
-      canvasHeight: h * 3,
       cacheBust: true,
     });
-  }, [rasio]);
+  }, [w, h]);
 
   // Aksi Unduh Gambar
   async function unduhGambar() {
@@ -188,7 +226,11 @@ function ModalShareRenungan({
     }
 
     if (paragrafUtama) {
-      teks += `${paragrafUtama.slice(0, 300)}...\n\n`;
+      const cuplikan =
+        paragrafUtama.length > 300
+          ? `${paragrafUtama.slice(0, 300)}...`
+          : paragrafUtama;
+      teks += `${cuplikan}\n\n`;
     }
 
     teks += `*Yesus, Engkau Andalanku*\n`;
@@ -214,14 +256,16 @@ function ModalShareRenungan({
     teks += `${tanggalPanjang}\n\n`;
     teks += `*${judulRenungan}*\n\n`;
     if (renungan.ayat) {
-      teks += `_"${renungan.ayat}" (*${renungan.referensiAyat}*)_\n\n`;
+      const ref = renungan.referensiAyat ? ` (*${renungan.referensiAyat}*)` : "";
+      teks += `_"${renungan.ayat}"${ref}_\n\n`;
     }
 
-    if (renungan.noKutipanFaustina && renungan.kutipanFaustina) {
-        teks += `*Buku Harian Santa Faustina No. ${renungan.noKutipanFaustina}*\n`;
-        teks += `_"${renungan.kutipanFaustina}"_\n\n`;
-    } else if (renungan.kutipanFaustina) { //note Jason: fallback untuk data lama
-        teks += `${renungan.kutipanFaustina}\n\n`;
+    if (renungan.kutipanFaustina) {
+      const noFaustina = renungan.noKutipanFaustina
+        ? ` No. ${renungan.noKutipanFaustina}`
+        : "";
+      teks += `*Buku Harian Santa Faustina${noFaustina}*\n`;
+      teks += `_"${renungan.kutipanFaustina}"_\n\n`;
     }
     teks += `${renungan.isiRenungan}\n\n`;
     if (renungan.doaPenutup) {
@@ -287,7 +331,7 @@ function ModalShareRenungan({
         </div>
 
         {/* Isi Modal */}
-        <div className="max-h-[75vh] overflow-y-auto px-6 py-5">
+        <div className="max-h-[75vh] overflow-y-auto px-4 sm:px-6 py-5">
           {/* Pilihan Rasio Pratinjau */}
           <div className="mb-4 flex items-center justify-between">
             <span className="text-sm font-medium text-tinta-muda">
@@ -319,77 +363,97 @@ function ModalShareRenungan({
             </div>
           </div>
 
-          {/* Pratinjau Kartu Visual — ukuran dikunci agar preview = hasil download (1:1 fix di HP & laptop) */}
-          <div className="flex justify-center bg-tinta/5 p-4 rounded-xl overflow-hidden">
-            <div className="flex justify-center max-[380px]:scale-[0.88] sm:scale-100 origin-top transition-transform">
-              <div
-                ref={previewRef}
-                style={
-                  rasio === "persegi"
-                    ? { width: 340, height: 340 }
-                    : { width: 300, height: 533 }
-                }
-                className={`relative flex shrink-0 flex-col overflow-hidden rounded-xl border-2 border-emas-muda bg-krem p-6 text-center shadow-md ${
-                  rasio === "story" ? "" : "justify-between"
-                }`}
-              >
-              {/* Bingkai Dalam */}
-              <div className="pointer-events-none absolute inset-2 rounded-lg border border-emas-tua/40" />
+          {/* Pratinjau Kartu Visual — skala CSS hanya di pembungkus luar agar previewRef diekspor penuh 1080px */}
+          <div
+            ref={wadahRef}
+            className="flex justify-center bg-tinta/5 p-2 sm:p-4 rounded-xl overflow-hidden"
+          >
+            <div className="shrink-0" style={{ width: w * skala, height: h * skala }}>
+                <div
+                  style={{
+                    width: w,
+                    height: h,
+                    transform: `scale(${skala})`,
+                    transformOrigin: "top left",
+                  }}
+                >
+                  <div
+                    ref={previewRef}
+                    style={{ width: w, height: h }}
+                    className="relative flex shrink-0 flex-col overflow-hidden rounded-xl border-2 border-emas-muda bg-krem p-6 text-center leading-snug shadow-md"
+                  >
+                    {/* Bingkai Dalam */}
+                    <div className="pointer-events-none absolute inset-2 rounded-lg border border-emas-tua/40" />
 
-              {/* Logo & Header */}
-              <div className="flex flex-col items-center">
-                <div className="relative mb-2 h-14 w-12">
-                  <Image
-                    src="/logo_kki.png"
-                    alt="Logo KKI"
-                    fill
-                    sizes="48px"
-                    className="object-contain"
-                  />
-                </div>
-                <p className="font-display text-xs font-bold tracking-wider text-emas-tua uppercase">
-                  Komunitas Kerahiman Ilahi
-                </p>
-                <p className="text-[10px] text-abu">
-                  Paroki Karawaci · Gereja Santo Agustinus
-                </p>
-                <div className="my-2 h-[1px] w-24 bg-emas" />
-                <p className="text-xs italic text-abu">{tanggalPanjang}</p>
-              </div>
-
-              {/* Teks Judul & Ayat — story: nempel di bawah header; persegi: tetap di tengah via justify-between */}
-              <div className={`py-2 ${rasio === "story" ? "" : "my-auto"}`}>
-                <h4 className="font-display text-base font-bold text-tinta line-clamp-2">
-                  {judulRenungan}
-                </h4>
-                {renungan.ayat && (
-                  <div className="mt-2 rounded-lg bg-krem-tua/70 p-3 text-xs italic text-tinta-muda">
-                    &ldquo;{renungan.ayat}&rdquo;
-                    {renungan.referensiAyat && (
-                      <p className="mt-1 font-sans text-[11px] font-semibold text-merah not-italic">
-                        {renungan.referensiAyat}
+                    {/* Logo & Header */}
+                    <div className="flex shrink-0 flex-col items-center">
+                      <div className="relative mb-2 h-16 w-14">
+                        <Image
+                          src="/logo_kki.png"
+                          alt="Logo KKI"
+                          fill
+                          sizes="56px"
+                          className="object-contain"
+                        />
+                      </div>
+                      <p className="font-display text-sm font-bold tracking-wider text-emas-tua uppercase">
+                        Komunitas Kerahiman Ilahi
                       </p>
-                    )}
-                  </div>
-                )}
-                {!renungan.ayat && renungan.kutipanFaustina && (
-                  <div className="mt-2 rounded-lg bg-tinta p-3 text-xs text-krem">
-                    &ldquo;{renungan.kutipanFaustina}&rdquo;
-                    <p className="mt-1 text-[10px] uppercase text-emas-muda">
-                      Buku Harian Santa Faustina
-                    </p>
-                  </div>
-                )}
-              </div>
+                      <p className="text-xs text-abu">
+                        Paroki Karawaci · Gereja Santo Agustinus
+                      </p>
+                      <div className="my-2 h-[1px] w-24 bg-emas" />
+                      <p className="text-sm italic text-abu">{tanggalPanjang}</p>
+                    </div>
 
-              {/* Footer Semboyan */}
-              <div className="mt-auto pt-2 border-t border-emas-muda/60">
-                <p className="font-display text-xs font-bold italic text-merah">
-                  &ldquo;Yesus, Engkau Andalanku&rdquo;
-                </p>
+                    {/* Teks Judul & Ayat/Kutipan — flex-1 min-h-0 agar bisa menyusut dan menyisakan ruang footer */}
+                    <div
+                      className={`flex min-h-0 flex-1 flex-col py-2 ${
+                        rasio === "story" ? "justify-start" : "justify-center"
+                      }`}
+                    >
+                      <h4 className="shrink-0 font-display text-xl font-bold text-tinta line-clamp-3">
+                        {judulRenungan}
+                      </h4>
+                      {teksKutipan && (
+                        <div
+                          className={`mt-2 flex min-h-0 flex-col rounded-lg p-3 ${
+                            jenisKutipan === "faustina"
+                              ? "bg-tinta text-krem"
+                              : jenisKutipan === "ayat"
+                              ? "bg-krem-tua/70 italic text-tinta-muda"
+                              : "bg-krem-tua/70 text-tinta-muda"
+                          }`}
+                        >
+                          <p className={`whitespace-pre-line ${kelasKutipan}`}>
+                            &ldquo;{teksKutipan}&rdquo;
+                          </p>
+                          {jenisKutipan === "ayat" && renungan.referensiAyat && (
+                            <p className="mt-1 shrink-0 font-sans text-xs font-semibold text-merah not-italic">
+                              {renungan.referensiAyat}
+                            </p>
+                          )}
+                          {jenisKutipan === "faustina" && (
+                            <p className="mt-1 shrink-0 text-xs uppercase text-emas-muda">
+                              Buku Harian Santa Faustina
+                              {renungan.noKutipanFaustina
+                                ? ` No. ${renungan.noKutipanFaustina}`
+                                : ""}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Footer Semboyan */}
+                    <div className="shrink-0 pt-2 border-t border-emas-muda/60">
+                      <p className="font-display text-sm font-bold italic text-merah">
+                        &ldquo;Yesus, Engkau Andalanku&rdquo;
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-            </div>
           </div>
 
           {/* Toast Notification Status */}

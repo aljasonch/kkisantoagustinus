@@ -26,6 +26,17 @@ body {
   line-height: 1.75;
 }
 
+/* Tailwind v4 tidak lagi memberi cursor pointer pada tombol secara default */
+@layer base {
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
 /* Gulir halus untuk tautan jangkar (mis. isyarat gulir di hero);
    otomatis dimatikan oleh aturan reduced motion di bawah */
 html {
